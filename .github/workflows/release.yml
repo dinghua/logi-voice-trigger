@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build universal macOS app bundle
+        run: ./build.sh --universal --version "${GITHUB_REF_NAME#v}" --install-dir ./dist
+
+      - name: Verify universal binary and signature
+        run: |
+          lipo -info ./dist/LogiVoiceTrigger.app/Contents/MacOS/LogiVoiceTrigger
+          file ./dist/LogiVoiceTrigger.app/Contents/MacOS/LogiVoiceTrigger
+          plutil -lint ./dist/LogiVoiceTrigger.app/Contents/Info.plist
+          codesign --verify --verbose ./dist/LogiVoiceTrigger.app
+          ./dist/LogiVoiceTrigger.app/Contents/MacOS/LogiVoiceTrigger --dry-run
+
+      - name: Package release archive and checksum
+        run: |
+          ARCHIVE="LogiVoiceTrigger-${GITHUB_REF_NAME}-macos-universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent ./dist/LogiVoiceTrigger.app "./dist/${ARCHIVE}"
+          (cd dist && shasum -a 256 "${ARCHIVE}" > SHA256SUMS.txt)
+          cat ./dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat <<'EOF' | sed "s/__TAG__/${GITHUB_REF_NAME}/g" > /tmp/release-notes.md
+          Prebuilt Universal macOS bundle (`arm64` + `x86_64`) for **Logi Options+ -> Open application**.
+
+          - **Default configuration**: `right-option` key (`keyCode 61`), `gemini` smart toggle mode (double-tap to start Gemini Talk to Window, single-tap to finish & transcribe).
+          - Need a different modifier key or fixed `double-tap` / `single-tap` mode? Clone the repo and run `./build.sh --key ... --mode ...`.
+
+          ### Install from Release
+          1. Download and unzip `LogiVoiceTrigger-__TAG__-macos-universal.zip`, then move `LogiVoiceTrigger.app` to `~/Applications/`.
+          2. Because this release is ad-hoc signed (no paid Apple Developer ID), clear the macOS quarantine attribute once before opening:
+             ```bash
+             xattr -cr ~/Applications/LogiVoiceTrigger.app
+             ```
+          3. Grant **Accessibility** permission in **System Settings → Privacy & Security → Accessibility**, then bind your mouse button in **Logi Options+ → Other actions → Open application**.
+          EOF
+          ARCHIVE="dist/LogiVoiceTrigger-${GITHUB_REF_NAME}-macos-universal.zip"
+          gh release create "$GITHUB_REF_NAME" \
+            "$ARCHIVE" \
+            "dist/SHA256SUMS.txt" \
+            --title "LogiVoiceTrigger ${GITHUB_REF_NAME}" \
+            --notes-file /tmp/release-notes.md

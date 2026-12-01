@@ -46,17 +46,28 @@ LogiVoiceTrigger.app
 
 ## Requirements
 
-- macOS with Xcode Command Line Tools (`swiftc` — install via `xcode-select --install` if needed)
+- macOS (Apple Silicon & Intel supported)
 - **Logi Options+** installed and configured for your mouse
-- One-time **Accessibility** permission for the compiled `.app` (for `CGEvent.post`; **no** Screen Recording or Input Monitoring permission required)
+- One-time **Accessibility** permission for `LogiVoiceTrigger.app` (for `CGEvent.post`; **no** Screen Recording or Input Monitoring permission required)
+- *(Only if building from source)* Xcode Command Line Tools (`swiftc` — install via `xcode-select --install` if needed)
 
 ---
 
 ## Quick Start (1 minute)
 
-### 1. Build locally
+### Option A — Download Prebuilt Release (Fastest)
 
-Source-only distribution is intentional: an Accessibility-privileged binary should be transparent and compiled locally so you can inspect all ~150 lines of Swift and avoid Gatekeeper quarantine issues.
+Best if you want the default setup (**Right Option** + **Gemini Talk to Window** smart toggle) without compiling:
+
+1. Download `LogiVoiceTrigger-v*-macos-universal.zip` from the [Latest Release](https://github.com/dinghua/logi-voice-trigger/releases/latest), unzip it, and move `LogiVoiceTrigger.app` to `~/Applications/`.
+2. Because the prebuilt release uses an ad-hoc signature (no paid Apple Developer ID), clear the macOS browser quarantine flag once:
+   ```bash
+   xattr -cr ~/Applications/LogiVoiceTrigger.app
+   ```
+
+### Option B — Build from Source (Custom keys/modes or full local audit)
+
+Source compilation takes ~2 seconds and lets you inspect all ~150 lines of Swift or customize `--key` / `--mode`:
 
 ```bash
 git clone https://github.com/dinghua/logi-voice-trigger.git
@@ -88,6 +99,9 @@ Done! Click once to start Gemini Talk to Window without stealing focus from your
 ```bash
 # Default: Right Option + Gemini smart toggle (double-tap open, single-tap close)
 ./build.sh
+
+# Build a Universal binary (arm64 + x86_64)
+./build.sh --universal
 
 # Always double-tap Right Option (e.g. Superwhisper / Wispr Flow toggle)
 ./build.sh --key right-option --mode double-tap --name VoiceDoubleTap

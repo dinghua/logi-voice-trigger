@@ -6,6 +6,8 @@ MODE="gemini"
 APP_NAME="LogiVoiceTrigger"
 INSTALL_DIR="$HOME/Applications"
 BUNDLE_ID=""
+UNIVERSAL=0
+VERSION="1.0.0"
 
 SUPPORTED_KEYS=(
   "right-option"
@@ -31,6 +33,8 @@ Options:
   --name <AppName>     Output .app name without extension (default: LogiVoiceTrigger)
   --install-dir <dir>  Output directory (default: \$HOME/Applications)
   --bundle-id <id>     Custom CFBundleIdentifier (default: derived from AppName)
+  --universal          Build a universal macOS binary (arm64 + x86_64) via lipo
+  --version <ver>      Bundle short version string (default: 1.0.0)
   -h, --help           Show this help message
 EOF
 }
@@ -64,6 +68,15 @@ while [[ $# -gt 0 ]]; do
     --bundle-id)
       [[ $# -ge 2 ]] || { echo "Error: --bundle-id requires a value" >&2; exit 2; }
       BUNDLE_ID="$2"
+      shift 2
+      ;;
+    --universal)
+      UNIVERSAL=1
+      shift
+      ;;
+    --version)
+      [[ $# -ge 2 ]] || { echo "Error: --version requires a value" >&2; exit 2; }
+      VERSION="${2#v}"
       shift 2
       ;;
     *)
@@ -129,7 +142,7 @@ cat > "$PLIST_PATH" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSBackgroundOnly</key>
@@ -144,7 +157,18 @@ cat > "$PLIST_PATH" <<EOF
 </plist>
 EOF
 
-swiftc -O "$SRC_FILE" -o "$BIN_PATH"
+if [[ "$UNIVERSAL" -eq 1 ]]; then
+  SDK_PATH="$(xcrun --show-sdk-path)"
+  ARM_BIN="${BIN_PATH}.arm64"
+  X86_BIN="${BIN_PATH}.x86_64"
+  swiftc -O -sdk "$SDK_PATH" -target arm64-apple-macos14 "$SRC_FILE" -o "$ARM_BIN"
+  swiftc -O -sdk "$SDK_PATH" -target x86_64-apple-macos14 "$SRC_FILE" -o "$X86_BIN"
+  lipo -create "$ARM_BIN" "$X86_BIN" -output "$BIN_PATH"
+  rm -f "$ARM_BIN" "$X86_BIN"
+else
+  swiftc -O "$SRC_FILE" -o "$BIN_PATH"
+fi
+
 codesign --force --deep --sign - "$APP_BUNDLE"
 
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
@@ -156,6 +180,8 @@ cat <<EOF
 Built: $APP_BUNDLE
   Key:       $KEY
   Mode:      $MODE
+  Version:   $VERSION
+  Universal: $UNIVERSAL
   Bundle ID: $BUNDLE_ID
 
 Next steps:

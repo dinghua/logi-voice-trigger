@@ -46,17 +46,28 @@ LogiVoiceTrigger.app
 
 ## 环境要求
 
-- macOS + Xcode Command Line Tools（系统带 `swiftc` 即可，若未安装可执行 `xcode-select --install`）
+- macOS（同时支持 Apple Silicon 与 Intel Mac）
 - 已安装 **Logi Options+**
 - 仅需一次 **辅助功能（Accessibility）** 授权（无需录屏权限、无需输入监控权限）
+- *（仅源码编译时需要）* Xcode Command Line Tools（系统带 `swiftc` 即可，若未安装可执行 `xcode-select --install`）
 
 ---
 
 ## 快速开始（1 分钟）
 
-### 1. 本地编译
+### 方式 A — 直接下载预编译版（最省事）
 
-涉及 macOS 辅助功能权限的小工具**建议直接本地从源码编译**：总共约 150 行 Swift，一目了然，同时也能绕开未公证二进制被 Gatekeeper 拦截的问题。
+适合直接使用默认配置（**右 Option** + **Gemini Talk to Window** 智能切换）的用户：
+
+1. 前往 [Latest Release](https://github.com/dinghua/logi-voice-trigger/releases/latest) 下载 `LogiVoiceTrigger-v*-macos-universal.zip`，解压后将 `LogiVoiceTrigger.app` 拖入 `~/Applications/`。
+2. 由于预编译包使用的是本地 ad-hoc 签名（无付费苹果开发者证书），首次使用前执行一行命令清除浏览器下载的隔离标记：
+   ```bash
+   xattr -cr ~/Applications/LogiVoiceTrigger.app
+   ```
+
+### 方式 B — 本地源码编译（自定义按键/模式或完全自行审计）
+
+全部源码仅约 150 行 Swift，几秒即可本地编完：
 
 ```bash
 git clone https://github.com/dinghua/logi-voice-trigger.git
@@ -88,6 +99,9 @@ cd logi-voice-trigger
 ```bash
 # 默认：右 Option + Gemini 智能切换（未开双击 / 已开单击）
 ./build.sh
+
+# 编译 Universal 通用二进制（同时包含 arm64 + x86_64）
+./build.sh --universal
 
 # 固定双击右 Option（适用于 Superwhisper / Wispr Flow 等）
 ./build.sh --key right-option --mode double-tap --name VoiceDoubleTap

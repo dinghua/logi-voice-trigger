@@ -1,0 +1,136 @@
+English | [简体中文](README.zh-CN.md)
+
+# logi-voice-trigger
+
+Trigger **Right Option** (or any modifier key) single/double-tap voice shortcuts from a Logitech mouse button in **Logi Options+** on macOS — **without disabling Logi Options+**, **without breaking Logi Flow or Actions Ring**, and **with zero background daemons**.
+
+Built primarily for **Gemini Mac App (Talk to Window)**, and works out of the box with **Superwhisper**, **Wispr Flow**, or any app triggered by a standalone modifier tap/double-tap.
+
+---
+
+## Why this exists
+
+On macOS with an MX Master (or any Logi Options+ mouse):
+
+1. **Logi Options+ cannot bind standalone modifier keys properly**: Its *Keyboard shortcut* recorder rejects standalone modifiers, *Modifier keys* does not distinguish Left vs. Right `Option`, and it cannot emit a true macOS `Globe / Fn` key or a clean double-tap of `Right Option`.
+2. **Replacing Logi Options+ breaks Logi Flow & Actions Ring**: Open-source HID++ drivers, BetterTouchTool, and SteerMouse require quitting or uninstalling Logi Options+, which kills Logi Flow cross-computer switching, Actions Ring, and custom wheel gestures.
+3. **Background remappers are extra moving parts**: Running Karabiner-Elements or Hammerspoon permanently in the background adds launch/crash maintenance — and Karabiner cannot cleanly intercept synthetic software events emitted by Logi Options+.
+
+### How `logi-voice-trigger` solves it
+
+Instead of running a daemon, you compile a tiny native `.app` once (`LSBackgroundOnly = true`) and bind your mouse thumb button in Logi Options+ to **Open application**:
+
+```text
+Thumb Button
+   │
+   ▼
+Logi Options+ ("Open application")
+   │  (keeps Flow, Actions Ring & all other buttons intact)
+   ▼
+LogiVoiceTrigger.app
+   ├─ LSBackgroundOnly = true (no Dock bounce, never steals window focus)
+   ├─ Checks active Gemini Talk to Window overlay via CGWindowListCopyWindowInfo
+   │  (owner == "Gemini" && layer in {2, 3} — no Screen Recording permission needed)
+   ├─ Posts pure .flagsChanged CGEvent via CGEventSource(.privateState)
+   │  ├─ Gemini closed ──▶ Double-tap Right Option (starts hands-free voice input)
+   │  └─ Gemini open   ──▶ Single-tap Right Option (stops recording & transcribes)
+   └─ Exits in ~150 ms (zero resident background process)
+```
+
+### Two subtle macOS pitfalls handled for you
+
+- **Isolated `.privateState` event source**: When Gemini Talk to Window activates, it briefly captures target-window context via a synthetic `⌘C`, which can leave the `Command` flag (`0x100000`) lingering in `.hidSystemState`. Inheriting `.hidSystemState` turns a synthetic `Right Option` tap into `⌘ + Right Option`, causing Gemini to ignore the stop signal. `logi-voice-trigger` creates a `.privateState` source and writes explicit `flagsChanged` bitmasks (`0x80140` / `0x100`), so no stale modifier ever leaks in.
+- **State-aware `gemini` mode**: Gemini Talk to Window starts hands-free mode on a **double-tap**, but submits and closes on a **single-tap** once active. Sending a double-tap while active either bounces or hits Gemini's cooldown. Checking window `owner` + `layer` automatically sends `2` taps to open and `1` tap to finish.
+
+---
+
+## Requirements
+
+- macOS with Xcode Command Line Tools (`swiftc` — install via `xcode-select --install` if needed)
+- **Logi Options+** installed and configured for your mouse
+- One-time **Accessibility** permission for the compiled `.app` (for `CGEvent.post`; **no** Screen Recording or Input Monitoring permission required)
+
+---
+
+## Quick Start (1 minute)
+
+### 1. Build locally
+
+Source-only distribution is intentional: an Accessibility-privileged binary should be transparent and compiled locally so you can inspect all ~150 lines of Swift and avoid Gatekeeper quarantine issues.
+
+```bash
+git clone https://github.com/dinghua/logi-voice-trigger.git
+cd logi-voice-trigger
+./build.sh
+```
+
+This compiles `src/main.swift`, generates `~/Applications/LogiVoiceTrigger.app`, applies an ad-hoc signature, and registers it with LaunchServices.
+
+### 2. Grant Accessibility permission (one-time)
+
+1. Open **System Settings → Privacy & Security → Accessibility**.
+2. Click **`+`**, select `~/Applications/LogiVoiceTrigger.app`, and enable its toggle.
+
+### 3. Bind to your mouse button in Logi Options+
+
+1. Open **Logi Options+** and select your mouse.
+2. Click **Thumb button** (or any button you want to remap).
+3. Under **Other actions**, choose **Open application** and select `LogiVoiceTrigger.app`.
+
+Done! Click once to start Gemini Talk to Window without stealing focus from your current window; click once again after speaking to finish and transcribe.
+
+---
+
+## Customization
+
+`build.sh` embeds `--key` and `--mode` into `Info.plist` (`LVTKey` / `LVTMode`), so you can build triggers for other apps or multiple buttons:
+
+```bash
+# Default: Right Option + Gemini smart toggle (double-tap open, single-tap close)
+./build.sh
+
+# Always double-tap Right Option (e.g. Superwhisper / Wispr Flow toggle)
+./build.sh --key right-option --mode double-tap --name VoiceDoubleTap
+
+# Always single-tap Right Command into a custom folder
+./build.sh --key right-command --mode single-tap --name RCommandTap --install-dir "$HOME/Applications"
+```
+
+### Supported `--key` values
+
+`right-option`, `left-option`, `right-command`, `left-command`, `right-shift`, `left-shift`, `right-control`, `left-control`
+
+### Supported `--mode` values
+
+- `gemini` *(default)*: Double-taps if Gemini Talk to Window overlay is inactive; single-taps if active.
+- `double-tap`: Always posts a double-tap.
+- `single-tap`: Always posts a single-tap.
+
+### Dry-run & CLI inspection
+
+You can test argument/plist resolution without posting any keyboard events or needing Accessibility permission:
+
+```bash
+~/Applications/LogiVoiceTrigger.app/Contents/MacOS/LogiVoiceTrigger --dry-run
+```
+
+---
+
+## Troubleshooting
+
+- **Nothing happens after rebuilding the app**:
+  Ad-hoc code signing changes the binary's CDHash on every rebuild, which invalidates the existing Accessibility entry even if the toggle still looks "On". Open **System Settings → Privacy & Security → Accessibility**, select `LogiVoiceTrigger`, click **`-`** to remove it, then click **`+`** to add `~/Applications/LogiVoiceTrigger.app` again.
+- **Gemini window detection stops matching after a Gemini app update**:
+  Run `--dry-run` while Gemini Talk to Window is open. If `geminiActive=false`, inspect the overlay's `kCGWindowLayer` and update `layer == 2 || layer == 3` in `isGeminiTalkActive()` inside `src/main.swift`, then rerun `./build.sh`.
+- **Want hold-to-talk (push-to-talk) on the mouse button?**
+  Because Logi Options+ `Open application` only fires on button press (not hold duration), this tool provides click-to-toggle rather than hold-to-talk. Your physical keyboard modifier key still supports hold-to-talk as usual.
+
+## Uninstall
+
+1. Reset the button in **Logi Options+**.
+2. Remove `LogiVoiceTrigger` from **System Settings → Privacy & Security → Accessibility**.
+3. Delete `~/Applications/LogiVoiceTrigger.app`.
+
+## License
+
+[MIT](LICENSE)

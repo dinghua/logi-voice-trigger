@@ -40,7 +40,9 @@ jobs:
           cat <<'EOF' | sed "s/__TAG__/${GITHUB_REF_NAME}/g" > /tmp/release-notes.md
           Prebuilt Universal macOS bundle (`arm64` + `x86_64`) for **Logi Options+ -> Open application**.
 
-          - **Default configuration**: `right-option` key (`keyCode 61`), `gemini` smart toggle mode (double-tap to start Gemini Talk to Window, single-tap to finish & transcribe).
+          - **Default configuration**: `right-option` key (`keyCode 61`), `gemini` smart mode:
+            - Sends pure `⌘ + D` when the **Gemini Mac App** (`com.google.GeminiMacOS`) is frontmost.
+            - In other apps, double-taps `Right Option` to start Talk to Window and single-taps to finish & transcribe.
           - Need a different modifier key or fixed `double-tap` / `single-tap` mode? Clone the repo and run `./build.sh --key ... --mode ...`.
 
           ### Install from Release
@@ -52,8 +54,12 @@ jobs:
           3. Grant **Accessibility** permission in **System Settings → Privacy & Security → Accessibility**, then bind your mouse button in **Logi Options+ → Other actions → Open application**.
           EOF
           ARCHIVE="dist/LogiVoiceTrigger-${GITHUB_REF_NAME}-macos-universal.zip"
-          gh release create "$GITHUB_REF_NAME" \
-            "$ARCHIVE" \
-            "dist/SHA256SUMS.txt" \
-            --title "LogiVoiceTrigger ${GITHUB_REF_NAME}" \
-            --notes-file /tmp/release-notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$ARCHIVE" "dist/SHA256SUMS.txt" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              "$ARCHIVE" \
+              "dist/SHA256SUMS.txt" \
+              --title "LogiVoiceTrigger ${GITHUB_REF_NAME}" \
+              --notes-file /tmp/release-notes.md
+          fi

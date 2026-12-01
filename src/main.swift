@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Darwin
@@ -13,6 +14,12 @@ enum TriggerMode: String {
     case gemini
     case doubleTap = "double-tap"
     case singleTap = "single-tap"
+}
+
+enum ResolvedAction: String {
+    case cmdD = "cmd-d"
+    case singleTap = "single-tap"
+    case doubleTap = "double-tap"
 }
 
 let supportedKeys: [String: ModifierSpec] = [
@@ -36,7 +43,7 @@ func printUsage() {
                        Supported: \(keys)
       --mode <mode>    Trigger mode: gemini, double-tap, single-tap
                        (default from Info.plist LVTMode, or gemini)
-      --dry-run        Print resolved config and planned tap count without posting events
+      --dry-run        Print resolved config and planned action without posting events
       -h, --help       Show this help message
     """)
 }
@@ -86,6 +93,10 @@ guard let mode = TriggerMode(rawValue: modeName) else {
     exit(2)
 }
 
+func isGeminiFrontmost() -> Bool {
+    return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.google.GeminiMacOS"
+}
+
 /// Detects Gemini's Talk to Window floating overlay/highlight panel via window owner and layer.
 /// Only reads owner name and layer metadata, which does not require Screen Recording permission.
 func isGeminiTalkActive() -> Bool {
@@ -102,23 +113,31 @@ func isGeminiTalkActive() -> Bool {
     return false
 }
 
-let geminiActive = (mode == .gemini) ? isGeminiTalkActive() : false
-let tapCount: Int
+let geminiFrontmost = (mode == .gemini) ? isGeminiFrontmost() : false
+let geminiActive = (mode == .gemini && !geminiFrontmost) ? isGeminiTalkActive() : false
+
+let action: ResolvedAction
 switch mode {
 case .gemini:
-    tapCount = geminiActive ? 1 : 2
+    if geminiFrontmost {
+        action = .cmdD
+    } else if geminiActive {
+        action = .singleTap
+    } else {
+        action = .doubleTap
+    }
 case .doubleTap:
-    tapCount = 2
+    action = .doubleTap
 case .singleTap:
-    tapCount = 1
+    action = .singleTap
 }
 
 if dryRun {
-    print("key=\(keyName) keyCode=\(spec.keyCode) mode=\(mode.rawValue) geminiActive=\(geminiActive) taps=\(tapCount)")
+    print("key=\(keyName) keyCode=\(spec.keyCode) mode=\(mode.rawValue) geminiFrontmost=\(geminiFrontmost) geminiActive=\(geminiActive) action=\(action.rawValue)")
     exit(0)
 }
 
-// Non-blocking lock prevents interleaved flagsChanged events on rapid accidental clicks.
+// Non-blocking lock prevents interleaved events on rapid accidental clicks.
 let lockPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("logi-voice-trigger.lock")
 let lockFD = open(lockPath, O_CREAT | O_RDWR, 0o600)
 if lockFD >= 0 {
@@ -139,24 +158,40 @@ guard let source = CGEventSource(stateID: .privateState) else {
 }
 
 let nxNonCoalescedMask: UInt64 = 0x100
-let downFlags = CGEventFlags(rawValue: spec.modifierMask | spec.deviceMask | nxNonCoalescedMask)
-let upFlags = CGEventFlags(rawValue: nxNonCoalescedMask)
 
 func postModifier(down: Bool) {
     guard let event = CGEvent(keyboardEventSource: source, virtualKey: spec.keyCode, keyDown: down) else {
         return
     }
     event.type = .flagsChanged
-    event.flags = down ? downFlags : upFlags
+    event.flags = CGEventFlags(rawValue: down ? (spec.modifierMask | spec.deviceMask | nxNonCoalescedMask) : nxNonCoalescedMask)
     event.post(tap: .cghidEventTap)
 }
 
-if tapCount == 1 {
+func postCommandD() {
+    let keyCodeD: CGKeyCode = 2 // kVK_ANSI_D
+    let cmdFlags = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x08 | nxNonCoalescedMask)
+    guard let down = CGEvent(keyboardEventSource: source, virtualKey: keyCodeD, keyDown: true),
+          let up = CGEvent(keyboardEventSource: source, virtualKey: keyCodeD, keyDown: false) else {
+        return
+    }
+    down.flags = cmdFlags
+    up.flags = cmdFlags
+    down.post(tap: .cghidEventTap)
+    usleep(40_000)
+    up.post(tap: .cghidEventTap)
+    usleep(20_000)
+}
+
+switch action {
+case .cmdD:
+    postCommandD()
+case .singleTap:
     postModifier(down: true)
     usleep(50_000)
     postModifier(down: false)
     usleep(20_000)
-} else {
+case .doubleTap:
     postModifier(down: true)
     usleep(40_000)
     postModifier(down: false)

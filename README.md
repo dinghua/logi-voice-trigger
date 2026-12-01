@@ -29,18 +29,18 @@ Logi Options+ ("Open application")
    ▼
 LogiVoiceTrigger.app
    ├─ LSBackgroundOnly = true (no Dock bounce, never steals window focus)
-   ├─ Checks active Gemini Talk to Window overlay via CGWindowListCopyWindowInfo
-   │  (owner == "Gemini" && layer in {2, 3} — no Screen Recording permission needed)
-   ├─ Posts pure .flagsChanged CGEvent via CGEventSource(.privateState)
-   │  ├─ Gemini closed ──▶ Double-tap Right Option (starts hands-free voice input)
-   │  └─ Gemini open   ──▶ Single-tap Right Option (stops recording & transcribes)
+   ├─ Detects frontmost app & Gemini Talk to Window overlay (no Screen Recording needed)
+   └─ Posts pure CGEvent via CGEventSource(.privateState)
+      ├─ Gemini Mac App is frontmost         ──▶ Sends Cmd + D directly
+      ├─ Other app + Talk to Window closed   ──▶ Double-tap Right Option (starts voice input)
+      └─ Other app + Talk to Window open     ──▶ Single-tap Right Option (stops & transcribes)
    └─ Exits in ~150 ms (zero resident background process)
 ```
 
 ### Two subtle macOS pitfalls handled for you
 
 - **Isolated `.privateState` event source**: When Gemini Talk to Window activates, it briefly captures target-window context via a synthetic `⌘C`, which can leave the `Command` flag (`0x100000`) lingering in `.hidSystemState`. Inheriting `.hidSystemState` turns a synthetic `Right Option` tap into `⌘ + Right Option`, causing Gemini to ignore the stop signal. `logi-voice-trigger` creates a `.privateState` source and writes explicit `flagsChanged` bitmasks (`0x80140` / `0x100`), so no stale modifier ever leaks in.
-- **State-aware `gemini` mode**: Gemini Talk to Window starts hands-free mode on a **double-tap**, but submits and closes on a **single-tap** once active. Sending a double-tap while active either bounces or hits Gemini's cooldown. Checking window `owner` + `layer` automatically sends `2` taps to open and `1` tap to finish.
+- **State-aware `gemini` mode (Desktop App + Talk to Window)**: Inside the **Gemini Mac App** (`com.google.GeminiMacOS`), double-tapping a modifier doesn't trigger voice input — Gemini expects `⌘ + D`. In all other apps, Talk to Window starts hands-free mode on a **double-tap** and finishes/submits on a **single-tap**. Checking the frontmost bundle ID and window `owner` + `layer` handles all three states automatically with a single global Logi Options+ profile (no per-app Logi profile needed).
 
 ---
 
@@ -116,7 +116,7 @@ Done! Click once to start Gemini Talk to Window without stealing focus from your
 
 ### Supported `--mode` values
 
-- `gemini` *(default)*: Double-taps if Gemini Talk to Window overlay is inactive; single-taps if active.
+- `gemini` *(default)*: Sends `⌘ + D` when the Gemini Mac App (`com.google.GeminiMacOS`) is frontmost; in other apps, double-taps if Talk to Window overlay is inactive and single-taps if active.
 - `double-tap`: Always posts a double-tap.
 - `single-tap`: Always posts a single-tap.
 

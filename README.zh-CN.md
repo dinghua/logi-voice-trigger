@@ -29,18 +29,18 @@ Logi Options+ ("Open application")
    ▼
 LogiVoiceTrigger.app
    ├─ LSBackgroundOnly = true（不弹 Dock 图标、不抢当前窗口焦点）
-   ├─ 通过 CGWindowListCopyWindowInfo 检测 Gemini Talk to Window 浮层
-   │  （仅检查 owner == "Gemini" && layer in {2, 3}，无需录屏权限）
-   ├─ 使用 CGEventSource(.privateState) 发送纯净的 .flagsChanged 事件
-   │  ├─ 未开启状态 ──▶ 发送双击右 Option（呼出免提语音输入）
-   │  └─ 已开启状态 ──▶ 发送单击右 Option（结束录音并立即识别）
+   ├─ 检测前台应用与 Gemini Talk to Window 浮层（无需录屏权限）
+   └─ 使用 CGEventSource(.privateState) 发送纯净 CGEvent
+      ├─ 前台是 Gemini 桌面端            ──▶ 直接发送 Cmd + D
+      ├─ 其他应用 + Talk to Window 未开启 ──▶ 双击右 Option（呼出免提语音输入）
+      └─ 其他应用 + Talk to Window 已开启 ──▶ 单击右 Option（结束录音并立即识别）
    └─ 约 150ms 内自动退出（零后台常驻）
 ```
 
 ### 解决的两个关键隐蔽坑
 
 - **隔离 `.privateState` 防止 `⌘` 残留干扰**：Gemini Talk to Window 在呼出后会自动执行一次上下文抓取（模拟 `⌘C`），常常在系统 `.hidSystemState` 中残留 `Command` 标志位（`0x100000`）。如果模拟事件继承了系统状态，结束语音时发出的其实是 `⌘ + 右 Option`，导致 Gemini 忽略、关不掉浮窗。本项目使用 `.privateState` 并显式构造纯净位掩码（`0x80140` / `0x100`），彻底避免修饰键污染。
-- **状态感知（`gemini` 模式）**：Gemini 键盘实际使用是「双击呼出，说完单击结束」。统一发双击会导致已开启时误触或触发冷却期无效，状态检测后即可真正做到「点一下开、说完再点一下关」。
+- **状态感知（`gemini` 模式，兼顾桌面端与 Talk to Window）**：在 **Gemini 桌面客户端**（`com.google.GeminiMacOS`）窗口内双击修饰键无效，必须用自带的 `⌘ + D`；在其他应用里则是「双击呼出 Talk to Window，说完单击结束」。通过判断前台应用和浮层状态，只需在 Logi Options+ 保留一套全局配置就能三态自动切换，无需再单独配置分应用方案。
 
 ---
 
@@ -116,7 +116,7 @@ cd logi-voice-trigger
 
 ### 支持的 `--mode` 模式
 
-- `gemini` *（默认）*：检测 Gemini Talk to Window 浮层，未开启发双击、已开启发单击。
+- `gemini` *（默认）*：前台是 Gemini 桌面客户端（`com.google.GeminiMacOS`）时发送 `⌘ + D`；在其他应用中检测 Talk to Window 浮层，未开启发双击、已开启发单击。
 - `double-tap`：始终发送双击。
 - `single-tap`：始终发送单击。
 
